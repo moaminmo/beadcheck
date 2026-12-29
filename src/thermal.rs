@@ -205,7 +205,7 @@ pub fn analyze_thermal(
             } else {
                 ThermalStatus::Ok
             };
-            (Some(0.5 * (p.extrusion_temp_c + sub_c)), st)
+            (Some(f64::midpoint(p.extrusion_temp_c, sub_c)), st)
         } else {
             (None, ThermalStatus::Ok)
         };
@@ -304,7 +304,7 @@ fn solve_cooling_dwell(
     let mut lo = 0.0_f64;
     let mut hi = max_dwell_s;
     for _ in 0..20 {
-        let mid = 0.5 * (lo + hi);
+        let mid = f64::midpoint(lo, hi);
         let mut test_mid = state_after_layer.to_vec();
         advance_stack(&mut test_mid, &mut dummy_tg, layers, mid, p, scratch);
         if (test_mid[layer_idx] - 273.15) <= p.max_sub_c {

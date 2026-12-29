@@ -5,7 +5,6 @@ edition = "2024"
 authors = ["moaminmo"]
 license = "MIT"
 repository = "https://github.com/moaminmo/beadcheck"
-homepage = "https://github.com/moaminmo/beadcheck"
 readme = "README.md"
 description = "Pre-print process-physics screening and dwell optimization for robotic and large-format 3D printing."
 keywords = ["3d-printing", "robotics", "gcode", "fabrication", "buildability"]

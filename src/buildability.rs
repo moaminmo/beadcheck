@@ -308,7 +308,7 @@ pub fn optimize_buildability_dwell(
     let mut lo = 0.0_f64;
     let mut hi = max_dwell_s;
     for _ in 0..22 {
-        let mid = 0.5 * (lo + hi);
+        let mid = f64::midpoint(lo, hi);
         let rep = analyze_buildability(material, layers, &make_dwells(mid), target_sf)?;
         if rep.passed {
             hi = mid;
