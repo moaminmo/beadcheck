@@ -1,0 +1,32 @@
+[package]
+name = "beadcheck"
+version = "0.1.0"
+edition = "2024"
+authors = ["moaminmo"]
+license = "MIT"
+repository = "https://github.com/moaminmo/beadcheck"
+homepage = "https://github.com/moaminmo/beadcheck"
+readme = "README.md"
+description = "Pre-print process-physics screening and dwell optimization for robotic and large-format 3D printing."
+keywords = ["3d-printing", "robotics", "gcode", "fabrication", "buildability"]
+categories = ["command-line-utilities", "science", "simulation"]
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"

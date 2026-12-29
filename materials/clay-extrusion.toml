@@ -1,0 +1,22 @@
+name = "clay-extrusion"
+display_name = "Ceramic clay paste (illustrative screening template)"
+family = "cementitious"
+source = "Illustrative template for stiff earthenware extrusion. Clay rheology varies sharply with water content; replace values with shear-vane and compression tests."
+illustrative = true
+
+[common]
+density_kg_m3 = 1850.0
+default_bead_width_m = 0.010
+default_layer_height_m = 0.004
+
+[buildability]
+curing_model = "linear_mohr_coulomb"
+poisson_ratio = 0.35
+e0_pa = 90000.0
+e_rate_pa_s = 6.0
+c0_pa = 2200.0
+c_rate_pa_s = 0.25
+friction_angle_deg = 8.0
+tau0_pa = 0.0
+a_thix_pa_s = 0.0
+t_c_s = 0.0

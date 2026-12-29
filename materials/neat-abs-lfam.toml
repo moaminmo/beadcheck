@@ -1,0 +1,23 @@
+name = "neat-abs-lfam"
+display_name = "Neat ABS large-format extrusion"
+family = "polymer"
+source = "Representative unfilled ABS properties (emissivity 0.92, Tg 105 C). Verify against feedstock datasheet and IR calibration."
+illustrative = true
+
+[common]
+density_kg_m3 = 1040.0
+default_bead_width_m = 0.012
+default_layer_height_m = 0.004
+
+[thermal]
+specific_heat_j_kg_k = 1400.0
+conductivity_z_w_m_k = 0.17
+emissivity = 0.92
+convection_w_m2_k = 10.0
+extrusion_temp_c = 235.0
+bed_temp_c = 100.0
+ambient_temp_c = 23.0
+glass_transition_c = 105.0
+min_substrate_temp_c = 105.0
+max_substrate_temp_c = 170.0
+heated_bed = true

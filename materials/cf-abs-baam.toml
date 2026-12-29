@@ -1,0 +1,24 @@
+name = "cf-abs-baam"
+display_name = "20 wt% CF/ABS large-format extrusion (Compton et al. 2017)"
+family = "polymer"
+source = "Compton et al. (2017), Additive Manufacturing 17, 77-86 (density ~1140 kg/m3, cp ~1640 J/kgK, emissivity 0.87). Through-layer k_z is an isotropic screening value; process window limits are screening thresholds."
+illustrative = false
+
+[common]
+density_kg_m3 = 1140.0
+default_bead_width_m = 0.020
+default_layer_height_m = 0.005
+
+[thermal]
+specific_heat_j_kg_k = 1640.0
+conductivity_z_w_m_k = 0.20
+emissivity = 0.87
+convection_w_m2_k = 10.0
+extrusion_temp_c = 240.0
+bed_temp_c = 105.0
+ambient_temp_c = 23.0
+glass_transition_c = 105.0
+# Substrate temperature window right before the next layer lands.
+min_substrate_temp_c = 105.0
+max_substrate_temp_c = 175.0
+heated_bed = true

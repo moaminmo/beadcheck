@@ -1,0 +1,23 @@
+name = "concrete-perrot2016"
+display_name = "3DCP thixotropic mortar (Perrot et al. 2016 / Roussel 2018)"
+family = "cementitious"
+source = "Representative parameters following Perrot, Rangeard & Pierre (2016), Materials and Structures 49, 1213-1220, and Roussel (2018), CCR 112, 76-85. Illustrative structuration preset; calibrate A_thix and t_c on your mix."
+illustrative = true
+
+[common]
+density_kg_m3 = 2100.0
+default_bead_width_m = 0.045
+default_layer_height_m = 0.015
+
+[buildability]
+curing_model = "exponential_von_mises"
+poisson_ratio = 0.30
+e0_pa = 65000.0
+e_rate_pa_s = 18.0
+c0_pa = 0.0
+c_rate_pa_s = 0.0
+friction_angle_deg = 0.0
+# tau_0(t) = tau0_pa + a_thix_pa_s * t_c_s * (exp(t / t_c_s) - 1)
+tau0_pa = 1800.0
+a_thix_pa_s = 1.5
+t_c_s = 1800.0

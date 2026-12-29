@@ -1,0 +1,25 @@
+name = "concrete-wolfs2018"
+display_name = "3DCP fresh mortar (Wolfs, Bos & Salet 2018)"
+family = "cementitious"
+source = "Wolfs, Bos & Salet (2018), Cement and Concrete Research 106, 103-116. Lab reference mix; calibrate with your own UCT/shear tests before printing."
+illustrative = false
+
+[common]
+density_kg_m3 = 2070.0
+default_bead_width_m = 0.040
+default_layer_height_m = 0.0095
+
+[buildability]
+curing_model = "linear_mohr_coulomb"
+poisson_ratio = 0.30
+# E(t) = e0_pa + e_rate_pa_s * t_s  (78 kPa + 1.2 kPa/min)
+e0_pa = 78000.0
+e_rate_pa_s = 20.0
+# c(t) = c0_pa + c_rate_pa_s * t_s  (3.05 kPa + 0.058 kPa/min)
+c0_pa = 3050.0
+c_rate_pa_s = 0.9667
+friction_angle_deg = 20.0
+# Optional shear build-up fields unused for Mohr-Coulomb
+tau0_pa = 0.0
+a_thix_pa_s = 0.0
+t_c_s = 0.0
