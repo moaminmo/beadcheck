@@ -1081,7 +1081,7 @@ fn initial_mode(
     let mut mode = vec![0.0_f64; dof];
     let total_h: f64 = elements.iter().map(|e| e.height_m).sum();
     let mut z = 0.0_f64;
-    for (node, pair) in active_map.chunks_exact(2).enumerate() {
+    for (node, pair) in active_map.as_chunks::<2>().0.iter().enumerate() {
         if node > 0 {
             z += elements[node - 1].height_m;
         }
