@@ -93,6 +93,12 @@ pub struct ThermalProperties {
     pub specific_heat_j_kg_k: f64,
     /// Through-layer thermal conductivity `k_z` in W/(m·K).
     pub conductivity_z_w_m_k: f64,
+    /// Cross-bead lateral thermal conductivity `k_x` in W/(m·K); defaults to `k_z` when omitted.
+    #[serde(default)]
+    pub conductivity_x_w_m_k: Option<f64>,
+    /// Thermal contact resistance between layer 0 and the build plate in m²·K/W (0 = ideal contact).
+    #[serde(default)]
+    pub bed_contact_resistance_m2_k_w: f64,
     /// Surface emissivity `epsilon` (`0..=1`).
     pub emissivity: f64,
     /// Convective heat transfer coefficient `h` in W/(m²·K).
@@ -172,6 +178,11 @@ impl Material {
         Ok(mat)
     }
 
+    /// Serializes this material specification as valid TOML.
+    pub fn to_toml_string(&self) -> Result<String, String> {
+        toml::to_string_pretty(self).map_err(|err| format!("failed to serialize material: {err}"))
+    }
+
     /// Validates physical bounds and family-specific sections.
     pub fn validate(&self) -> Result<(), String> {
         let c = &self.common;
@@ -216,6 +227,13 @@ impl Material {
                     .ok_or("polymer material requires [thermal] section")?;
                 check_positive("specific_heat_j_kg_k", t.specific_heat_j_kg_k)?;
                 check_non_negative("conductivity_z_w_m_k", t.conductivity_z_w_m_k)?;
+                if let Some(kx) = t.conductivity_x_w_m_k {
+                    check_non_negative("conductivity_x_w_m_k", kx)?;
+                }
+                check_non_negative(
+                    "bed_contact_resistance_m2_k_w",
+                    t.bed_contact_resistance_m2_k_w,
+                )?;
                 if !t.emissivity.is_finite() || !(0.0..=1.0).contains(&t.emissivity) {
                     return Err("emissivity must be in [0, 1]".into());
                 }

@@ -1,12 +1,15 @@
 //! Pre-print process-physics screening and dwell optimization for robotic and large-format 3D printing.
 
 pub mod buildability;
+pub mod calibrate;
 pub mod material;
 pub mod report;
 pub mod thermal;
 pub mod toolpath;
 
-use buildability::{BuildabilityReport, analyze_buildability, optimize_buildability_dwell};
+use buildability::{
+    BuildabilityOptions, BuildabilityReport, analyze_buildability, optimize_buildability_dwell,
+};
 use material::{Material, MaterialFamily};
 use serde::{Deserialize, Serialize};
 use thermal::{ThermalOverrides, ThermalReport, analyze_thermal, optimize_thermal_dwell};
@@ -37,6 +40,7 @@ pub fn analyze(
     material: &Material,
     toolpath: &Toolpath,
     target_sf: f64,
+    build_options: &BuildabilityOptions,
     thermal_overrides: ThermalOverrides,
 ) -> Result<AnalysisReport, String> {
     if !target_sf.is_finite() || target_sf <= 0.0 {
@@ -45,7 +49,14 @@ pub fn analyze(
     let zeros = vec![0.0; toolpath.layers.len()];
     match material.family {
         MaterialFamily::Cementitious => {
-            let b = analyze_buildability(material, &toolpath.layers, &zeros, target_sf)?;
+            let b = analyze_buildability(
+                material,
+                &toolpath.layers,
+                &zeros,
+                target_sf,
+                build_options,
+                toolpath.footprint.as_ref(),
+            )?;
             let passed = b.passed;
             Ok(AnalysisReport {
                 input_name: input_name.into(),
@@ -81,6 +92,7 @@ pub fn optimize_schedule(
     toolpath: &Toolpath,
     target_sf: f64,
     max_dwell_s: f64,
+    build_options: &BuildabilityOptions,
     thermal_overrides: ThermalOverrides,
 ) -> Result<(Vec<f64>, AnalysisReport), String> {
     if !max_dwell_s.is_finite() || max_dwell_s <= 0.0 {
@@ -88,8 +100,14 @@ pub fn optimize_schedule(
     }
     match material.family {
         MaterialFamily::Cementitious => {
-            let (dwells, b) =
-                optimize_buildability_dwell(material, &toolpath.layers, target_sf, max_dwell_s)?;
+            let (dwells, b) = optimize_buildability_dwell(
+                material,
+                &toolpath.layers,
+                target_sf,
+                max_dwell_s,
+                build_options,
+                toolpath.footprint.as_ref(),
+            )?;
             let passed = b.passed;
             let mut adjusted_tp = toolpath.clone();
             adjusted_tp.total_duration_s += dwells.iter().sum::<f64>();
@@ -136,5 +154,6 @@ const fn merge_gcode_temps(tp: &Toolpath, overrides: ThermalOverrides) -> Therma
             None => tp.bed_temp_c,
         },
         ambient_temp_c: overrides.ambient_temp_c,
+        lateral_cells: overrides.lateral_cells,
     }
 }

@@ -68,20 +68,24 @@ pub fn render_html(report: &AnalysisReport) -> String {
     if let Some(t) = &report.thermal {
         write_card(
             &mut out,
-            "Min substrate T",
+            "Max core T",
+            &format!("{:.1} °C", t.max_core_observed_c),
+        );
+        write_card(
+            &mut out,
+            "Min mean T",
             &format!("{:.1} °C", t.min_substrate_observed_c),
         );
         write_card(
             &mut out,
-            "Max substrate T",
-            &format!("{:.1} °C", t.max_substrate_observed_c),
+            "Min surface T",
+            &format!("{:.1} °C", t.min_surface_observed_c),
         );
         write_card(
             &mut out,
-            "Cold-joint flags",
-            &format!("{}", t.cold_joint_layers),
+            "Cold / Slump",
+            &format!("{} / {}", t.cold_joint_layers, t.slump_layers),
         );
-        write_card(&mut out, "Slump flags", &format!("{}", t.slump_layers));
     }
     out.push_str("</section>");
 
@@ -101,7 +105,12 @@ pub fn render_html(report: &AnalysisReport) -> String {
 }
 
 fn write_buildability_section(out: &mut String, rep: &BuildabilityReport) {
-    out.push_str("<section class=\"card\" style=\"margin-bottom:16px\"><h2>Safety Factor vs Layer (free-wall lower bound)</h2>");
+    let _ = write!(
+        out,
+        "<section class=\"card\" style=\"margin-bottom:16px\"><h2>Safety Factor vs Layer (bc={}, knockdown={:.2})</h2>",
+        esc(&rep.boundary_condition),
+        rep.knockdown,
+    );
     out.push_str(&svg_buildability(rep));
     out.push_str("</section>");
     out.push_str("<section class=\"card\"><h2>Layer Summary</h2><table><thead><tr><th>Layer</th><th>z (mm)</th><th>t (s)</th><th>E (kPa)</th><th>Yield (kPa)</th><th>Stress (kPa)</th><th>Min Plastic SF</th><th>Buckling SF</th><th>Status</th></tr></thead><tbody>");
@@ -127,10 +136,14 @@ fn write_buildability_section(out: &mut String, rep: &BuildabilityReport) {
 }
 
 fn write_thermal_section(out: &mut String, rep: &ThermalReport) {
-    out.push_str("<section class=\"card\" style=\"margin-bottom:16px\"><h2>Substrate Temperature Before Next Layer (°C)</h2>");
+    let _ = write!(
+        out,
+        "<section class=\"card\" style=\"margin-bottom:16px\"><h2>Substrate Temperatures Before Next Layer (°C, {} half-bead cells)</h2>",
+        rep.lateral_cells
+    );
     out.push_str(&svg_thermal(rep));
     out.push_str("</section>");
-    out.push_str("<section class=\"card\"><h2>Layer Summary</h2><table><thead><tr><th>Layer</th><th>z (mm)</th><th>t (s)</th><th>T_sub (°C)</th><th>T_int (°C)</th><th>t &gt; Tg (s)</th><th>Status</th></tr></thead><tbody>");
+    out.push_str("<section class=\"card\"><h2>Layer Summary</h2><table><thead><tr><th>Layer</th><th>z (mm)</th><th>t (s)</th><th>T_core (°C)</th><th>T_mean (°C)</th><th>T_surf (°C)</th><th>T_int (°C)</th><th>t &gt; Tg (s)</th><th>Status</th></tr></thead><tbody>");
     for layer in &rep.layers {
         let is_flag = layer.status != crate::thermal::ThermalStatus::Ok;
         let cls = if is_flag { " class=\"flag\"" } else { "" };
@@ -144,11 +157,13 @@ fn write_thermal_section(out: &mut String, rep: &ThermalReport) {
         };
         let _ = write!(
             out,
-            "<tr{cls}><td>{}</td><td>{:.1}</td><td>{:.2}</td><td>{:.1}</td><td>{tint}</td><td>{:.1}</td><td>{status}</td></tr>",
+            "<tr{cls}><td>{}</td><td>{:.1}</td><td>{:.2}</td><td>{:.1}</td><td>{:.1}</td><td>{:.1}</td><td>{tint}</td><td>{:.1}</td><td>{status}</td></tr>",
             layer.layer_index + 1,
             layer.z_m * 1000.0,
             layer.duration_s,
+            layer.substrate_core_temp_c,
             layer.substrate_temp_c,
+            layer.substrate_surface_temp_c,
             layer.time_above_tg_s,
         );
     }
@@ -268,8 +283,17 @@ fn svg_thermal(rep: &ThermalReport) -> String {
     let plot_w = width - pad_l - pad_r;
     let plot_h = height - pad_t - pad_b;
     let count = rep.layers.len().max(1);
-    let min_y = (rep.ambient_temp_c.min(rep.min_substrate_observed_c) - 10.0).max(0.0);
-    let max_y = rep.extrusion_temp_c.max(rep.max_substrate_temp_c) + 15.0;
+    let min_y = (rep
+        .ambient_temp_c
+        .min(rep.min_surface_observed_c)
+        .min(rep.min_substrate_observed_c)
+        - 10.0)
+        .max(0.0);
+    let max_y = rep
+        .extrusion_temp_c
+        .max(rep.max_core_observed_c)
+        .max(rep.max_substrate_temp_c)
+        + 15.0;
     let span = (max_y - min_y).max(1.0);
     let px = |idx: usize| {
         if count == 1 {
@@ -317,28 +341,55 @@ fn svg_thermal(rep: &ThermalReport) -> String {
         width - pad_r
     );
 
-    let mut pts = String::new();
-    for layer in &rep.layers {
-        let _ = write!(
-            pts,
-            "{:.1},{:.1} ",
-            px(layer.layer_index),
-            py(layer.substrate_temp_c)
-        );
-    }
+    let core_pts = polyline_points(&rep.layers, &px, &py, |l| l.substrate_core_temp_c);
+    let mean_pts = polyline_points(&rep.layers, &px, &py, |l| l.substrate_temp_c);
+    let surf_pts = polyline_points(&rep.layers, &px, &py, |l| l.substrate_surface_temp_c);
     let _ = write!(
         svg,
-        "<polyline fill=\"none\" stroke=\"var(--accent2)\" stroke-width=\"2\" points=\"{pts}\"/>"
-    );
-    let _ = write!(
-        svg,
-        "<text x=\"{}\" y=\"{}\" fill=\"var(--muted)\" font-size=\"11\" text-anchor=\"middle\">Layer index (1..{count}) · shaded band = [{:.0}, {:.0}] °C</text></svg>",
+        "<polyline fill=\"none\" stroke=\"var(--bad)\" stroke-dasharray=\"5 3\" stroke-width=\"1.8\" points=\"{core_pts}\"/>\
+        <polyline fill=\"none\" stroke=\"var(--accent2)\" stroke-width=\"2\" points=\"{mean_pts}\"/>\
+        <polyline fill=\"none\" stroke=\"var(--accent)\" stroke-width=\"1.8\" points=\"{surf_pts}\"/>\
+        <text x=\"{}\" y=\"{}\" fill=\"var(--muted)\" font-size=\"11\" text-anchor=\"middle\">Layer index (1..{count}) · shaded band = [{:.0}, {:.0}] °C</text>\
+        <g font-size=\"11\">\
+        <line x1=\"{pad_l}\" y1=\"10\" x2=\"{}\" y2=\"10\" stroke=\"var(--bad)\" stroke-dasharray=\"5 3\" stroke-width=\"1.8\"/>\
+        <text x=\"{}\" y=\"13\" fill=\"var(--fg)\">Core T</text>\
+        <line x1=\"{}\" y1=\"10\" x2=\"{}\" y2=\"10\" stroke=\"var(--accent2)\" stroke-width=\"2\"/>\
+        <text x=\"{}\" y=\"13\" fill=\"var(--fg)\">Mean T</text>\
+        <line x1=\"{}\" y1=\"10\" x2=\"{}\" y2=\"10\" stroke=\"var(--accent)\" stroke-width=\"1.8\"/>\
+        <text x=\"{}\" y=\"13\" fill=\"var(--fg)\">Surface T</text>\
+        </g></svg>",
         pad_l + plot_w * 0.5,
         height - 8.0,
         rep.min_substrate_temp_c,
         rep.max_substrate_temp_c,
+        pad_l + 18.0,
+        pad_l + 24.0,
+        pad_l + 78.0,
+        pad_l + 96.0,
+        pad_l + 102.0,
+        pad_l + 160.0,
+        pad_l + 178.0,
+        pad_l + 184.0,
     );
     svg
+}
+
+fn polyline_points<FX, FY, FV>(
+    layers: &[crate::thermal::ThermalLayerResult],
+    px: &FX,
+    py: &FY,
+    val: FV,
+) -> String
+where
+    FX: Fn(usize) -> f64,
+    FY: Fn(f64) -> f64,
+    FV: Fn(&crate::thermal::ThermalLayerResult) -> f64,
+{
+    let mut pts = String::new();
+    for layer in layers {
+        let _ = write!(pts, "{:.1},{:.1} ", px(layer.layer_index), py(val(layer)));
+    }
+    pts
 }
 
 fn esc(s: &str) -> String {

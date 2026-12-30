@@ -43,6 +43,39 @@ pub struct LayerSpec {
     pub start_line: Option<usize>,
 }
 
+/// Plan-view geometry class inferred from representative layer XY moves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GeometryClass {
+    /// Straight or unclosed wall without closed-loop bracing.
+    OpenWall,
+    /// Closed rectangular or box-like perimeter.
+    ClosedBox,
+    /// Closed circular/cylindrical shell.
+    ClosedCylinder,
+    /// Closed non-rectangular, non-circular loop.
+    ClosedPolygon,
+    /// Insufficient XY segment data to classify.
+    Unknown,
+}
+
+/// Compact XY footprint summary extracted from a representative layer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FootprintSummary {
+    /// Inferred geometry family.
+    pub geometry: GeometryClass,
+    /// Axis-aligned XY bounding box dimensions `[dx, dy]` in metres.
+    pub bbox_size_m: [f64; 2],
+    /// True when the representative layer forms a closed loop.
+    pub closed: bool,
+    /// Longest characteristic flat wall length in metres (for plate buckling modes).
+    pub wall_length_m: f64,
+    /// Mean radius from centroid in metres when circular/closed.
+    pub mean_radius_m: Option<f64>,
+    /// Coefficient of variation (`std / mean`) of sampled vertex radii from centroid.
+    pub radius_cv: Option<f64>,
+}
+
 /// Normalized toolpath summary used by both physics solvers.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Toolpath {
@@ -58,6 +91,8 @@ pub struct Toolpath {
     pub extrusion_temp_c: Option<f64>,
     /// Bed temperature observed in toolpath metadata (°C), if present.
     pub bed_temp_c: Option<f64>,
+    /// Compact XY footprint summary inferred from a representative layer.
+    pub footprint: Option<FootprintSummary>,
     /// Parsing notes (for example fallback speed/dimension assumptions).
     pub notes: Vec<String>,
 }
@@ -117,6 +152,7 @@ struct LayerAccum {
     duration_s: f64,
     dwell_s: f64,
     start_line: usize,
+    xy_points: Vec<[f64; 2]>,
 }
 
 struct GcodeState {
@@ -315,6 +351,14 @@ impl GcodeState {
                 self.pending_dwell_s = 0.0;
             }
             let last = self.layers.last_mut().expect("layer exists");
+            let p0 = [self.pos[0] * self.unit_to_m, self.pos[1] * self.unit_to_m];
+            let p1 = [next[0] * self.unit_to_m, next[1] * self.unit_to_m];
+            if last.xy_points.is_empty() {
+                last.xy_points.push(p0);
+            }
+            if last.xy_points.len() < 4096 {
+                last.xy_points.push(p1);
+            }
             last.print_len += dist;
             last.duration_s += move_time;
         } else if let Some(last) = self.layers.last_mut() {
@@ -360,6 +404,8 @@ pub fn parse_gcode(
     }
 
     let width_m = options.bead_width_m.unwrap_or(default_width_m);
+    let rep_idx = state.layers.len() / 2;
+    let footprint = classify_footprint(&state.layers[rep_idx].xy_points, width_m);
     let mut clock = 0.0;
     let mut prev_z = 0.0;
     let mut out = Vec::with_capacity(state.layers.len());
@@ -394,6 +440,7 @@ pub fn parse_gcode(
         total_duration_s: clock,
         extrusion_temp_c: state.extrusion_temp_c,
         bed_temp_c: state.bed_temp_c,
+        footprint,
         notes,
     })
 }
@@ -594,6 +641,8 @@ fn build_from_grouped_waypoints(
     let mut prev_z = 0.0;
     let mut clock = 0.0;
     let mut layers = Vec::with_capacity(grouped.len());
+    let mut rep_points: Vec<[f64; 2]> = Vec::new();
+    let rep_layer_idx = grouped.len() / 2;
 
     for (seq_idx, (_raw_layer, wps)) in grouped.into_iter().enumerate() {
         let mut print_len = 0.0;
@@ -617,6 +666,14 @@ fn build_from_grouped_waypoints(
                 };
                 if wp.extrusion {
                     print_len += d;
+                    if seq_idx == rep_layer_idx {
+                        if rep_points.is_empty() {
+                            rep_points.push([p[0], p[1]]);
+                        }
+                        if rep_points.len() < 4096 {
+                            rep_points.push([wp.point_m[0], wp.point_m[1]]);
+                        }
+                    }
                 } else {
                     travel_len += d;
                 }
@@ -660,6 +717,9 @@ fn build_from_grouped_waypoints(
             "Missing waypoint speeds defaulted to {fallback_speed:.4} m/s."
         ));
     }
+    let footprint = layers
+        .get(rep_layer_idx)
+        .and_then(|l| classify_footprint(&rep_points, l.width_m));
     let total_height_m = layers.iter().map(|l| l.height_m).sum();
     Ok(Toolpath {
         format,
@@ -668,7 +728,119 @@ fn build_from_grouped_waypoints(
         total_duration_s: clock,
         extrusion_temp_c: None,
         bed_temp_c: None,
+        footprint,
         notes,
+    })
+}
+
+fn classify_footprint(points: &[[f64; 2]], width_m: f64) -> Option<FootprintSummary> {
+    if points.len() < 2 {
+        return None;
+    }
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for p in points {
+        min_x = min_x.min(p[0]);
+        max_x = max_x.max(p[0]);
+        min_y = min_y.min(p[1]);
+        max_y = max_y.max(p[1]);
+    }
+    let dx = (max_x - min_x).max(0.0);
+    let dy = (max_y - min_y).max(0.0);
+    let diag = dx.hypot(dy);
+    if diag <= 1.0e-6 {
+        return None;
+    }
+    let first = points[0];
+    let last = points[points.len() - 1];
+    let gap = (last[0] - first[0]).hypot(last[1] - first[1]);
+    let close_tol = (1.5 * width_m).max(0.02 * diag);
+    let closed = gap <= close_tol && dx.min(dy) > 1.5 * width_m && points.len() >= 4;
+
+    if !closed {
+        return Some(FootprintSummary {
+            geometry: GeometryClass::OpenWall,
+            bbox_size_m: [dx, dy],
+            closed: false,
+            wall_length_m: dx.max(dy),
+            mean_radius_m: None,
+            radius_cv: None,
+        });
+    }
+
+    // Perimeter-weighted centroid and radial variation distinguish cylinders from boxes.
+    let mut total_len = 0.0_f64;
+    let mut sum_x = 0.0_f64;
+    let mut sum_y = 0.0_f64;
+    let mut signed_area2 = 0.0_f64;
+    for seg in points.windows(2) {
+        let len = (seg[1][0] - seg[0][0]).hypot(seg[1][1] - seg[0][1]);
+        if len > 0.0 {
+            total_len += len;
+            sum_x += len * f64::midpoint(seg[0][0], seg[1][0]);
+            sum_y += len * f64::midpoint(seg[0][1], seg[1][1]);
+        }
+        signed_area2 += seg[0][0] * seg[1][1] - seg[1][0] * seg[0][1];
+    }
+    if total_len <= 1.0e-9 {
+        return Some(FootprintSummary {
+            geometry: GeometryClass::Unknown,
+            bbox_size_m: [dx, dy],
+            closed: true,
+            wall_length_m: dx.max(dy),
+            mean_radius_m: None,
+            radius_cv: None,
+        });
+    }
+    let cx = sum_x / total_len;
+    let cy = sum_y / total_len;
+
+    // Sample 4 points per segment (start, 1/4, 1/2, 3/4) so a 4-segment square does not
+    // look circular from edge midpoints alone.
+    let mut radius_sum = 0.0_f64;
+    let mut radius_sq_sum = 0.0_f64;
+    for seg in points.windows(2) {
+        let len = (seg[1][0] - seg[0][0]).hypot(seg[1][1] - seg[0][1]);
+        if len > 0.0 {
+            let w = len * 0.25;
+            for frac in [0.0_f64, 0.25, 0.5, 0.75] {
+                let px = seg[0][0] + (seg[1][0] - seg[0][0]) * frac;
+                let py = seg[0][1] + (seg[1][1] - seg[0][1]) * frac;
+                let rad = (px - cx).hypot(py - cy);
+                radius_sum += w * rad;
+                radius_sq_sum += w * rad * rad;
+            }
+        }
+    }
+    let mean_r = radius_sum / total_len;
+    let var_r = (radius_sq_sum / total_len - mean_r * mean_r).max(0.0);
+    let cv = if mean_r > 1.0e-9 {
+        var_r.sqrt() / mean_r
+    } else {
+        1.0
+    };
+
+    let poly_area = 0.5 * signed_area2.abs();
+    let bbox_area = (dx * dy).max(1.0e-12);
+    let fill = poly_area / bbox_area;
+
+    let geometry = if cv <= 0.05 {
+        GeometryClass::ClosedCylinder
+    } else if fill >= 0.85 {
+        GeometryClass::ClosedBox
+    } else {
+        GeometryClass::ClosedPolygon
+    };
+
+    Some(FootprintSummary {
+        geometry,
+        bbox_size_m: [dx, dy],
+        closed: true,
+        wall_length_m: dx.max(dy),
+        mean_radius_m: Some(mean_r),
+        radius_cv: Some(cv),
     })
 }
 
